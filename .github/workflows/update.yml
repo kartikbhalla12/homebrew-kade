@@ -1,0 +1,87 @@
+# Moves the cask to Kade's newest release that has a DMG, after installing it on a clean Mac.
+# It runs here and not in Kade's repository, because this one can push to itself without a token.
+name: Update Kade
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: update-kade-${{ github.ref }}
+
+jobs:
+  check:
+    name: Look for a new release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      sha256: ${{ steps.release.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current=$(sed -nE 's/^  version "(.+)"$/\1/p' Casks/kade.rb)
+          # A release can be only for Windows, or be published before its DMG is uploaded.
+          newest=$(gh api 'repos/kartikbhalla12/kade/releases?per_page=100' | jq -r '
+            [ .[] | select((.draft or .prerelease) | not)
+              | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+              | (.tag_name | ltrimstr("v")) as $version
+              | .assets[]
+              | select(.name == "Kade-\($version)-apple-silicon.dmg" and .state == "uploaded")
+              | { version: $version, digest } ]
+            | max_by(.version | split(".") | map(tonumber))
+            | "\(.version) \(.digest)"')
+          read -r version digest <<< "$newest"
+          echo "The cask has $current, the newest DMG is $version"
+          if [ "$version" = "$current" ] || [ "$(printf '%s\n' "$version" "$current" | sort -V | tail -1)" = "$current" ]; then
+            exit 0
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::GitHub has no checksum for $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+
+  update:
+    name: Test and publish
+    needs: check
+    if: needs.check.outputs.version != ''
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      VERSION: ${{ needs.check.outputs.version }}
+      SHA256: ${{ needs.check.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Change the cask
+        run: |
+          sed -i '' -E "s/^  version \".+\"$/  version \"$VERSION\"/; s/^  sha256 \".+\"$/  sha256 \"$SHA256\"/" Casks/kade.rb
+          git diff --exit-code && { echo "::error::The cask did not change"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --all --message "Update Kade to $VERSION"
+      - name: Test it
+        run: |
+          brew update --quiet
+          brew tap kartikbhalla12/kade "$GITHUB_WORKSPACE"
+          brew trust --tap kartikbhalla12/kade
+          brew style kartikbhalla12/kade
+          brew audit --cask --online kartikbhalla12/kade/kade
+          brew install --cask kartikbhalla12/kade/kade
+          brew list --cask --versions kade | grep --fixed-strings "$VERSION"
+          codesign --verify --deep /Applications/Kade.app
+          brew uninstall --cask kade
+      - name: Publish it
+        run: git push origin "HEAD:$GITHUB_REF_NAME"

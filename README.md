@@ -26,3 +26,7 @@ brew upgrade --cask kade
 ```
 brew uninstall --cask kade
 ```
+
+## New versions
+
+`.github/workflows/update.yml` looks for a new Kade release every hour, tests it on a clean Mac and updates the cask. To do it right away, run `gh workflow run update.yml -R kartikbhalla12/homebrew-kade`.
