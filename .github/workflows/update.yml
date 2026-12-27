@@ -73,6 +73,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit --all --message "Update Kade to $VERSION"
       - name: Test it
+        env:
+          # Without it, the audit shares the runner's small allowance of anonymous requests.
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
         run: |
           brew update --quiet
           brew tap kartikbhalla12/kade "$GITHUB_WORKSPACE"
