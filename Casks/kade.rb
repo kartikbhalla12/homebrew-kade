@@ -1,6 +1,6 @@
 cask "kade" do
-  version "0.5.0"
-  sha256 "3720db2c505781335cf0c2db037b3997abd055aac5fa80ccf700e884894c68bc"
+  version "0.6.0"
+  sha256 "e12b7cc6d7f1abbd006f77946437632653346ba56f918f8b2ea6f909c890cdd8"
 
   url "https://github.com/kartikbhalla12/kade/releases/download/v#{version}/Kade-#{version}-apple-silicon.dmg"
   name "Kade"
